@@ -68,6 +68,8 @@ func main() {
 			protected.POST("/servers/:id/channels", server.CreateChannel)
 			protected.GET("/channels/:id/messages", chat.GetMessages)
 			protected.POST("/upload/avatar", upload.UploadAvatar)
+			protected.POST("/servers/:id/invite", server.CreateInvite)
+			protected.POST("/invite/:code/join", server.JoinByInvite)
 		}
 	}
 
