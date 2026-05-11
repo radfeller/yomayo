@@ -16,21 +16,6 @@ export default function ChatPage() {
   const wsRef = useRef<WebSocket | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    loadServers()
-  }, [])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
-
-  useEffect(() => {
-    if (!activeChannel) return
-    loadMessages(activeChannel.id)
-    connectWS(activeChannel.id)
-    return () => wsRef.current?.close()
-  }, [activeChannel])
-
   const loadServers = async () => {
     const res = await api.get('/servers')
     setServers(res.data || [])
@@ -79,6 +64,21 @@ export default function ChatPage() {
     loadChannels(server.id)
   }
 
+  useEffect(() => {
+    loadServers()
+  }, [])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  useEffect(() => {
+    if (!activeChannel) return
+    loadMessages(activeChannel.id)
+    connectWS(activeChannel.id)
+    return () => wsRef.current?.close()
+  }, [activeChannel])
+
   return (
     <div style={s.wrap}>
       {/* Серверы */}
@@ -115,7 +115,7 @@ export default function ChatPage() {
           ))}
         </div>
         <div style={s.userBar}>
-          <div style={s.userAvatar}>{user?.username[0].toUpperCase()}</div>
+          <div style={s.userAvatar}>{user?.username?.[0]?.toUpperCase() ?? '?'}</div>
           <span style={{ fontSize: '14px', color: '#f5f2eb' }}>{user?.username}</span>
           <button style={s.logoutBtn} onClick={logout}>Выйти</button>
         </div>
@@ -129,7 +129,7 @@ export default function ChatPage() {
             <div style={s.messages}>
               {messages.map((msg, i) => (
                 <div key={msg.id || i} style={s.message}>
-                  <div style={s.msgAvatar}>{msg.username[0].toUpperCase()}</div>
+                  <div style={s.msgAvatar}>{msg.username?.[0]?.toUpperCase() ?? '?'}</div>
                   <div>
                     <div style={s.msgHeader}>
                       <span style={s.msgName}>{msg.username}</span>

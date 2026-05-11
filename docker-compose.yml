@@ -14,3 +14,15 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: yomayo
+      MINIO_ROOT_PASSWORD: yomayo_dev_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./docker/data/minio:/data

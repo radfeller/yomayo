@@ -13,6 +13,9 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+
+	"yomayo/internal/storage"
+	"yomayo/internal/upload"
 )
 
 func main() {
@@ -29,6 +32,11 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if err := storage.Connect(); err != nil {
+		log.Fatal(err)
+	}
+	log.Println("Подключение к MinIO успешно")
+
 	r := gin.Default()
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     []string{"http://localhost:5173"},
@@ -44,6 +52,7 @@ func main() {
 		api.GET("/channels/:id/ws", chat.ServeWS)
 
 		protected := api.Group("/")
+
 		protected.Use(auth.Middleware())
 		{
 			protected.GET("/me", func(c *gin.Context) {
@@ -58,6 +67,7 @@ func main() {
 			protected.GET("/servers/:id/channels", server.GetChannels)
 			protected.POST("/servers/:id/channels", server.CreateChannel)
 			protected.GET("/channels/:id/messages", chat.GetMessages)
+			protected.POST("/upload/avatar", upload.UploadAvatar)
 		}
 	}
 
