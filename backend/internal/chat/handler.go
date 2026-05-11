@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"yomayo/internal/db"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/websocket"
 )
 
@@ -23,8 +25,29 @@ var GlobalHub = NewHub()
 
 func ServeWS(c *gin.Context) {
 	channelID := c.Param("id")
+
 	userID := c.GetString("user_id")
 	username := c.GetString("username")
+
+	if userID == "" {
+		token := c.Query("token")
+		if token == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "токен не передан"})
+			return
+		}
+
+		parsed, err := jwt.Parse(token, func(t *jwt.Token) (interface{}, error) {
+			return []byte(os.Getenv("JWT_SECRET")), nil
+		})
+		if err != nil || !parsed.Valid {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "невалидный токен"})
+			return
+		}
+
+		claims := parsed.Claims.(jwt.MapClaims)
+		userID = claims["user_id"].(string)
+		username = claims["username"].(string)
+	}
 
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -41,7 +64,6 @@ func ServeWS(c *gin.Context) {
 	}
 
 	GlobalHub.Register(client)
-
 	go writePump(client, conn)
 	readPump(client, conn)
 }

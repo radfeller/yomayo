@@ -41,6 +41,7 @@ func main() {
 	{
 		api.POST("/auth/register", auth.Register)
 		api.POST("/auth/login", auth.Login)
+		api.GET("/channels/:id/ws", chat.ServeWS)
 
 		protected := api.Group("/")
 		protected.Use(auth.Middleware())
@@ -57,7 +58,6 @@ func main() {
 			protected.GET("/servers/:id/channels", server.GetChannels)
 			protected.POST("/servers/:id/channels", server.CreateChannel)
 			protected.GET("/channels/:id/messages", chat.GetMessages)
-			protected.GET("/channels/:id/ws", chat.ServeWS)
 		}
 	}
 
