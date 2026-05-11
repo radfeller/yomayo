@@ -3,6 +3,15 @@ import { useAuthStore } from '../store/auth'
 import api from '../api/client'
 import type { Server, Channel, Message } from '../types'
 
+function useDebounce<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(timer)
+  }, [value, delay])
+  return debounced
+}
+
 export default function ChatPage() {
   const { user, logout } = useAuthStore()
   const [servers, setServers] = useState<Server[]>([])
@@ -17,6 +26,13 @@ export default function ChatPage() {
   const wsRef = useRef<WebSocket | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const avatarsRef = useRef<Record<string, string>>({})
+  const [showNewChannel, setShowNewChannel] = useState(false)
+  const [newChannelName, setNewChannelName] = useState('')
+  const [showGiphy, setShowGiphy] = useState(false)
+  const [giphySearch, setGiphySearch] = useState('')
+  const [gifs, setGifs] = useState<Array<{id: string, url: string, preview: string, gif: string}>>([])
+  const [gifsLoading, setGifsLoading] = useState(false)
+    const debouncedSearch = useDebounce(giphySearch, 400)
 
   const loadAvatar = async (userId: string) => {
     if (avatarsRef.current[userId] !== undefined) return
@@ -35,11 +51,47 @@ export default function ChatPage() {
     setServers(res.data || [])
   }
 
+    const searchGifs = async (query: string) => {
+        if (!query.trim()) { setGifs([]); return }
+        setGifsLoading(true)
+        const key = import.meta.env.VITE_GIPHY_KEY
+        const res = await fetch(`https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${query}&limit=24&rating=g`)
+        const data = await res.json()
+            setGifs(data.data.map((g: any) => ({
+            id: g.id,
+            url: g.images.original.url,
+            preview: g.images.fixed_height_downsampled.url,
+            gif: g.images.fixed_height.url,
+            })))
+        setGifsLoading(false)
+        }
+
+  const loadTrending = async () => {
+    setGifsLoading(true)
+    const key = import.meta.env.VITE_GIPHY_KEY
+    const res = await fetch(`https://api.giphy.com/v1/gifs/trending?api_key=${key}&limit=24&rating=g`)
+    const data = await res.json()
+    setGifs(data.data.map((g: any) => ({
+        id: g.id,
+        url: g.images.original.url,
+        preview: g.images.fixed_height_downsampled.url,
+    })))
+    setGifsLoading(false)
+    }
+
   const loadChannels = async (serverId: string) => {
     const res = await api.get(`/servers/${serverId}/channels`)
     setChannels(res.data || [])
     if (res.data?.length > 0) setActiveChannel(res.data[0])
   }
+
+    const sendGif = (gif: string) => {
+    if (!wsRef.current) return
+    wsRef.current.send(JSON.stringify({ content: gif }))
+    setShowGiphy(false)
+    setGifs([])
+    setGiphySearch('')
+    }
 
   const loadMessages = async (channelId: string) => {
     const res = await api.get(`/channels/${channelId}/messages`)
@@ -65,6 +117,14 @@ export default function ChatPage() {
     if (!input.trim() || !wsRef.current) return
     wsRef.current.send(JSON.stringify({ content: input }))
     setInput('')
+  }
+
+  const createChannel = async () => {
+    if (!newChannelName.trim() || !activeServer) return
+    await api.post(`/servers/${activeServer.id}/channels`, { name: newChannelName })
+    setNewChannelName('')
+    setShowNewChannel(false)
+    loadChannels(activeServer.id)
   }
 
   const createServer = async () => {
@@ -101,14 +161,8 @@ export default function ChatPage() {
     }
   }
 
-  useEffect(() => {
-    loadServers()
-  }, [])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
-
+  useEffect(() => { loadServers() }, [])
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   useEffect(() => {
     if (!activeChannel) return
     loadMessages(activeChannel.id)
@@ -116,6 +170,11 @@ export default function ChatPage() {
     return () => wsRef.current?.close()
   }, [activeChannel])
 
+  useEffect(() => {
+  if (debouncedSearch.trim()) {
+    searchGifs(debouncedSearch)
+  }
+}, [debouncedSearch])
   return (
     <div style={s.wrap}>
       <div style={s.serverBar}>
@@ -136,7 +195,10 @@ export default function ChatPage() {
 
       <div style={s.sidebar}>
         <div style={s.sidebarHeader}>
-          {activeServer ? activeServer.name : 'Йомайо'}
+          <span>{activeServer ? activeServer.name : 'Йомайо'}</span>
+          {activeServer && (
+            <button style={s.addChannelBtn} onClick={() => setShowNewChannel(true)} title="Создать канал">+</button>
+          )}
         </div>
         <div style={s.channelList}>
           {channels.map(ch => (
@@ -167,7 +229,7 @@ export default function ChatPage() {
         </div>
       </div>
 
-      <div style={s.chat}>
+      <div style={{ ...s.chat, position: 'relative' }}>
         {activeChannel ? (
           <>
             <div style={s.chatHeader}># {activeChannel.name}</div>
@@ -185,13 +247,64 @@ export default function ChatPage() {
                       <span style={s.msgName}>{msg.username}</span>
                       <span style={s.msgTime}>{new Date(msg.created_at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
-                    <div style={s.msgText}>{msg.content}</div>
+                    <div style={s.msgText}>
+                      {msg.content.includes('giphy.com') || msg.content.includes('media.giphy')
+                        ? <img src={msg.content} style={{ maxWidth: '240px', maxHeight: '180px', borderRadius: '8px', display: 'block' }} />
+                        : msg.content
+                      }
+                    </div>
                   </div>
                 </div>
               ))}
               <div ref={bottomRef} />
             </div>
+
+            {showGiphy && (
+              <div style={s.giphyPanel}>
+                <div style={{ padding: '8px', borderBottom: '1px solid #2e2c2a' }}>
+                    <input
+                    style={{ ...s.input, width: '100%' }}
+                    placeholder="🔍 Поиск гифок..."
+                    value={giphySearch}
+                    onChange={e => setGiphySearch(e.target.value)}
+                    autoFocus
+                    />
+                </div>
+                    <div style={s.gifGrid}>
+                    {gifsLoading
+                        ? Array.from({ length: 12 }).map((_, i) => (
+                            <div
+                            key={i}
+                            style={{
+                                width: '100%',
+                                height: i % 3 === 0 ? '90px' : i % 3 === 1 ? '70px' : '80px',
+                                marginBottom: '3px',
+                                borderRadius: '4px',
+                                background: '#2e2c2a',
+                                animation: 'pulse 1.2s ease infinite',
+                                animationDelay: `${i * 0.05}s`,
+                                breakInside: 'avoid' as const,
+                                display: 'block',
+                            }}
+                            />
+                        ))
+                        : gifs.map(gif => (
+                            <img
+                            key={gif.id}
+                            src={gif.preview}
+                            className="gif-item"
+                            style={s.gifItem}
+                            onClick={() => sendGif(gif.gif)}
+                            loading="lazy"
+                            />
+                        ))
+                    }
+                    </div>
+              </div>
+            )}
+
             <div style={s.inputArea}>
+              <button style={s.gifBtn} onClick={() => { setShowGiphy(!showGiphy); if (!showGiphy) loadTrending() }}>GIF</button>
               <input
                 style={s.input}
                 value={input}
@@ -228,20 +341,43 @@ export default function ChatPage() {
           </div>
         </div>
       )}
+
+      {showNewChannel && (
+        <div style={s.modal}>
+          <div style={s.modalCard}>
+            <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый канал</h2>
+            <input
+              style={s.modalInput}
+              placeholder="название-канала"
+              value={newChannelName}
+              onChange={e => setNewChannelName(e.target.value.toLowerCase().replace(/\s/g, '-'))}
+              onKeyDown={e => e.key === 'Enter' && createChannel()}
+              autoFocus
+            />
+            <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+              <button style={s.modalBtn} onClick={createChannel}>Создать</button>
+              <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewChannel(false)}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
+
+
 
 const s: Record<string, React.CSSProperties> = {
   wrap: { display: 'flex', height: '100vh', background: '#1a1917', color: '#f5f2eb', overflow: 'hidden' },
   serverBar: { width: '72px', background: '#111110', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 0', gap: '8px', overflowY: 'auto' },
   serverIcon: { width: '48px', height: '48px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '18px', fontWeight: 700, transition: 'border-radius 0.2s', flexShrink: 0 },
   sidebar: { width: '240px', background: '#1e1c1b', display: 'flex', flexDirection: 'column', borderRight: '1px solid #2e2c2a' },
-  sidebarHeader: { padding: '16px 20px', fontWeight: 700, fontSize: '15px', borderBottom: '1px solid #2e2c2a' },
+  sidebarHeader: { padding: '16px 20px', fontWeight: 700, fontSize: '15px', borderBottom: '1px solid #2e2c2a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   channelList: { flex: 1, overflowY: 'auto', padding: '8px' },
   channelItem: { padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', color: '#a09c98', marginBottom: '2px' },
   userBar: { padding: '12px 16px', borderTop: '1px solid #2e2c2a', display: 'flex', alignItems: 'center', gap: '10px' },
   userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#d94f2b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700, flexShrink: 0, cursor: 'pointer', overflow: 'hidden' },
+  addChannelBtn: { background: 'transparent', border: 'none', color: '#7a7570', cursor: 'pointer', fontSize: '20px', lineHeight: 1, padding: '0 4px' },
   logoutBtn: { marginLeft: 'auto', background: 'transparent', border: 'none', color: '#7a7570', cursor: 'pointer', fontSize: '12px' },
   chat: { flex: 1, display: 'flex', flexDirection: 'column', background: '#1a1917' },
   chatHeader: { padding: '16px 24px', borderBottom: '1px solid #2e2c2a', fontWeight: 600, fontSize: '15px' },
@@ -255,7 +391,10 @@ const s: Record<string, React.CSSProperties> = {
   inputArea: { padding: '16px 24px', borderTop: '1px solid #2e2c2a', display: 'flex', gap: '8px' },
   input: { flex: 1, background: '#2e2c2a', border: 'none', borderRadius: '8px', padding: '12px 16px', color: '#f5f2eb', fontSize: '15px', outline: 'none' },
   sendBtn: { background: '#d94f2b', border: 'none', borderRadius: '8px', padding: '12px 20px', color: 'white', fontSize: '18px', cursor: 'pointer' },
-  empty: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#5a5855', fontSize: '16px' },
+  gifBtn: { background: '#2e2c2a', border: 'none', borderRadius: '8px', padding: '12px 14px', color: '#a09c98', fontSize: '12px', fontWeight: 700, cursor: 'pointer' },
+  giphyPanel: { position: 'absolute', bottom: '70px', left: '0', right: '0', background: '#141312', border: '1px solid #2e2c2a', borderRadius: '12px', height: '360px', display: 'flex', flexDirection: 'column', zIndex: 50, margin: '0 16px', overflow: 'hidden' },
+  gifGrid: { columnCount: 4, columnGap: '3px', padding: '6px', overflowY: 'auto', flex: 1 },
+  gifItem: { width: '100%', marginBottom: '3px', borderRadius: '4px', cursor: 'pointer', display: 'block', breakInside: 'avoid' as const, animation: 'fadeIn 0.2s ease' },
   modal: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 },
   modalCard: { background: '#242220', padding: '32px', borderRadius: '16px', width: '360px', border: '1px solid #2e2c2a' },
   modalInput: { width: '100%', background: '#1a1917', border: '1px solid #2e2c2a', borderRadius: '8px', padding: '12px 16px', color: '#f5f2eb', fontSize: '15px', outline: 'none' },

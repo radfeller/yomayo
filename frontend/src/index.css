@@ -24,3 +24,17 @@ body {
   background: #3a3835;
   border-radius: 2px;
 }
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.8; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.gif-item {
+  animation: fadeIn 0.25s ease forwards;
+}
