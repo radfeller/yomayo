@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"yomayo/internal/auth"
+	"yomayo/internal/chat"
 	"yomayo/internal/db"
 	"yomayo/internal/server"
 
@@ -48,6 +49,8 @@ func main() {
 			protected.GET("/servers", server.GetMyServers)
 			protected.GET("/servers/:id/channels", server.GetChannels)
 			protected.POST("/servers/:id/channels", server.CreateChannel)
+			protected.GET("/channels/:id/messages", chat.GetMessages)
+			protected.GET("/channels/:id/ws", chat.ServeWS)
 		}
 	}
 
