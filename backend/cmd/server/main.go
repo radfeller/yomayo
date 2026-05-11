@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"yomayo/internal/storage"
 	"yomayo/internal/upload"
+	"yomayo/internal/user"
 )
 
 func main() {
@@ -56,9 +58,16 @@ func main() {
 		protected.Use(auth.Middleware())
 		{
 			protected.GET("/me", func(c *gin.Context) {
+				userID := c.GetString("user_id")
+				var id, username string
+				var avatarURL *string
+				db.Pool.QueryRow(context.Background(),
+					`SELECT id, username, avatar_url FROM users WHERE id = $1`, userID,
+				).Scan(&id, &username, &avatarURL)
 				c.JSON(http.StatusOK, gin.H{
-					"user_id":  c.GetString("user_id"),
-					"username": c.GetString("username"),
+					"user_id":    id,
+					"username":   username,
+					"avatar_url": avatarURL,
 				})
 			})
 
@@ -70,6 +79,7 @@ func main() {
 			protected.POST("/upload/avatar", upload.UploadAvatar)
 			protected.POST("/servers/:id/invite", server.CreateInvite)
 			protected.POST("/invite/:code/join", server.JoinByInvite)
+			protected.GET("/users/:id", user.GetUser)
 		}
 	}
 

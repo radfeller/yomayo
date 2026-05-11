@@ -28,6 +28,20 @@ func Connect() error {
 		return fmt.Errorf("ошибка подключения к MinIO: %w", err)
 	}
 
+	policy := `{
+		"Version": "2012-10-17",
+		"Statement": [{
+			"Effect": "Allow",
+			"Principal": {"AWS": ["*"]},
+			"Action": ["s3:GetObject"],
+			"Resource": ["arn:aws:s3:::` + Bucket + `/*"]
+		}]
+	}`
+
+	if err = client.SetBucketPolicy(context.Background(), Bucket, policy); err != nil {
+		return fmt.Errorf("ошибка установки политики bucket: %w", err)
+	}
+
 	Client = client
 	return nil
 }

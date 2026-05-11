@@ -13,8 +13,22 @@ export default function ChatPage() {
   const [input, setInput] = useState('')
   const [newServerName, setNewServerName] = useState('')
   const [showNewServer, setShowNewServer] = useState(false)
+  const [avatars, setAvatars] = useState<Record<string, string>>({})
   const wsRef = useRef<WebSocket | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const avatarsRef = useRef<Record<string, string>>({})
+
+  const loadAvatar = async (userId: string) => {
+    if (avatarsRef.current[userId] !== undefined) return
+    avatarsRef.current[userId] = ''
+    try {
+      const res = await api.get(`/users/${userId}`)
+      if (res.data.avatar_url) {
+        avatarsRef.current[userId] = res.data.avatar_url
+        setAvatars(prev => ({ ...prev, [userId]: res.data.avatar_url }))
+      }
+    } catch {}
+  }
 
   const loadServers = async () => {
     const res = await api.get('/servers')
@@ -29,7 +43,10 @@ export default function ChatPage() {
 
   const loadMessages = async (channelId: string) => {
     const res = await api.get(`/channels/${channelId}/messages`)
-    setMessages(res.data || [])
+    const msgs = res.data || []
+    setMessages(msgs)
+    const uniqueIds = [...new Set(msgs.map((m: Message) => m.user_id))] as string[]
+    uniqueIds.forEach(id => loadAvatar(id))
   }
 
   const connectWS = (channelId: string) => {
@@ -39,6 +56,7 @@ export default function ChatPage() {
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data)
       setMessages(prev => [...prev, msg])
+      loadAvatar(msg.user_id)
     }
     wsRef.current = ws
   }
@@ -64,6 +82,25 @@ export default function ChatPage() {
     loadChannels(server.id)
   }
 
+  const createInvite = async () => {
+    if (!activeServer) return
+    const res = await api.post(`/servers/${activeServer.id}/invite`)
+    alert(`Ссылка для приглашения:\n${res.data.url}`)
+  }
+
+  const uploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const form = new FormData()
+    form.append('avatar', file)
+    const res = await api.post('/upload/avatar', form, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+    if (user) {
+      useAuthStore.setState({ user: { ...user, avatar_url: res.data.avatar_url } })
+    }
+  }
+
   useEffect(() => {
     loadServers()
   }, [])
@@ -81,7 +118,6 @@ export default function ChatPage() {
 
   return (
     <div style={s.wrap}>
-      {/* Серверы */}
       <div style={s.serverBar}>
         {servers.map(srv => (
           <div
@@ -98,7 +134,6 @@ export default function ChatPage() {
         </div>
       </div>
 
-      {/* Каналы */}
       <div style={s.sidebar}>
         <div style={s.sidebarHeader}>
           {activeServer ? activeServer.name : 'Йомайо'}
@@ -115,13 +150,23 @@ export default function ChatPage() {
           ))}
         </div>
         <div style={s.userBar}>
-          <div style={s.userAvatar}>{user?.username?.[0]?.toUpperCase() ?? '?'}</div>
+          <label style={{ cursor: 'pointer' }} title="Сменить аватарку">
+            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={uploadAvatar} />
+            <div style={s.userAvatar}>
+              {user?.avatar_url
+                ? <img src={user.avatar_url} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                : user?.username?.[0]?.toUpperCase() ?? '?'
+              }
+            </div>
+          </label>
           <span style={{ fontSize: '14px', color: '#f5f2eb' }}>{user?.username}</span>
+          {activeServer && (
+            <button style={{ ...s.logoutBtn, marginLeft: 0 }} onClick={createInvite} title="Пригласить">👤+</button>
+          )}
           <button style={s.logoutBtn} onClick={logout}>Выйти</button>
         </div>
       </div>
 
-      {/* Чат */}
       <div style={s.chat}>
         {activeChannel ? (
           <>
@@ -129,7 +174,12 @@ export default function ChatPage() {
             <div style={s.messages}>
               {messages.map((msg, i) => (
                 <div key={msg.id || i} style={s.message}>
-                  <div style={s.msgAvatar}>{msg.username?.[0]?.toUpperCase() ?? '?'}</div>
+                  <div style={s.msgAvatar}>
+                    {avatars[msg.user_id]
+                      ? <img src={avatars[msg.user_id]} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                      : msg.username?.[0]?.toUpperCase() ?? '?'
+                    }
+                  </div>
                   <div>
                     <div style={s.msgHeader}>
                       <span style={s.msgName}>{msg.username}</span>
@@ -159,7 +209,6 @@ export default function ChatPage() {
         )}
       </div>
 
-      {/* Модалка создания сервера */}
       {showNewServer && (
         <div style={s.modal}>
           <div style={s.modalCard}>
@@ -192,13 +241,13 @@ const s: Record<string, React.CSSProperties> = {
   channelList: { flex: 1, overflowY: 'auto', padding: '8px' },
   channelItem: { padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', color: '#a09c98', marginBottom: '2px' },
   userBar: { padding: '12px 16px', borderTop: '1px solid #2e2c2a', display: 'flex', alignItems: 'center', gap: '10px' },
-  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#d94f2b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700, flexShrink: 0 },
+  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#d94f2b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700, flexShrink: 0, cursor: 'pointer', overflow: 'hidden' },
   logoutBtn: { marginLeft: 'auto', background: 'transparent', border: 'none', color: '#7a7570', cursor: 'pointer', fontSize: '12px' },
   chat: { flex: 1, display: 'flex', flexDirection: 'column', background: '#1a1917' },
   chatHeader: { padding: '16px 24px', borderBottom: '1px solid #2e2c2a', fontWeight: 600, fontSize: '15px' },
   messages: { flex: 1, overflowY: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: '16px' },
   message: { display: 'flex', gap: '12px', alignItems: 'flex-start' },
-  msgAvatar: { width: '38px', height: '38px', borderRadius: '50%', background: '#3b4cca', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, flexShrink: 0 },
+  msgAvatar: { width: '38px', height: '38px', borderRadius: '50%', background: '#3b4cca', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, flexShrink: 0, overflow: 'hidden' },
   msgHeader: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' },
   msgName: { fontSize: '14px', fontWeight: 600 },
   msgTime: { fontSize: '11px', color: '#5a5855' },
