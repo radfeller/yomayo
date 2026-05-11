@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"os"
+	"yomayo/internal/auth"
 
 	"yomayo/internal/db"
 
@@ -25,6 +26,12 @@ func main() {
 	}
 
 	r := gin.Default()
+
+	api := r.Group("/api")
+	{
+		api.POST("/auth/register", auth.Register)
+		api.POST("/auth/login", auth.Login)
+	}
 
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
