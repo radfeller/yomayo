@@ -2,10 +2,12 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
-	"yomayo/internal/auth"
 
+	"yomayo/internal/auth"
 	"yomayo/internal/db"
+	"yomayo/internal/server"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -31,6 +33,22 @@ func main() {
 	{
 		api.POST("/auth/register", auth.Register)
 		api.POST("/auth/login", auth.Login)
+
+		protected := api.Group("/")
+		protected.Use(auth.Middleware())
+		{
+			protected.GET("/me", func(c *gin.Context) {
+				c.JSON(http.StatusOK, gin.H{
+					"user_id":  c.GetString("user_id"),
+					"username": c.GetString("username"),
+				})
+			})
+
+			protected.POST("/servers", server.CreateServer)
+			protected.GET("/servers", server.GetMyServers)
+			protected.GET("/servers/:id/channels", server.GetChannels)
+			protected.POST("/servers/:id/channels", server.CreateChannel)
+		}
 	}
 
 	r.GET("/health", func(c *gin.Context) {
