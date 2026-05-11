@@ -1,0 +1,20 @@
+# Go
+backend/bin/
+backend/tmp/
+*.exe
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+
+# Env files
+.env
+*.env.local
+
+# Docker
+docker/data/
+
+# OS
+.DS_Store
+Thumbs.db
