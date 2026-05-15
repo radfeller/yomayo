@@ -1,8 +1,10 @@
+import { useNavigate } from 'react-router-dom'
 import { useEffect, useState, useRef } from 'react'
 import { useAuthStore } from '../store/auth'
 import api from '../api/client'
 import type { Server, Channel, Message } from '../types'
 import VoiceRoom from '../components/VoiceRoom'
+import ProfileModal from '../components/ProfileModal'
 
 function useDebounce<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value)
@@ -14,6 +16,7 @@ function useDebounce<T>(value: T, delay: number): T {
 }
 
 export default function ChatPage() {
+  const navigate = useNavigate()
   const { user, logout } = useAuthStore()
   const [servers, setServers] = useState<Server[]>([])
   const [activeServer, setActiveServer] = useState<Server | null>(null)
@@ -37,6 +40,7 @@ export default function ChatPage() {
   const [inVoice, setInVoice] = useState(false)
   const [voiceChannelId, setVoiceChannelId] = useState('')
   const [voiceChannelName, setVoiceChannelName] = useState('')
+  const [showProfile, setShowProfile] = useState(false)
   const debouncedSearch = useDebounce(giphySearch, 400)
 
   const loadAvatar = async (userId: string) => {
@@ -128,7 +132,7 @@ export default function ChatPage() {
 
   const createChannel = async () => {
     if (!newChannelName.trim() || !activeServer) return
-    await api.post(`/servers/${activeServer.id}/channels`, { 
+    await api.post(`/servers/${activeServer.id}/channels`, {
       name: newChannelName,
       type: newChannelType,
     })
@@ -160,19 +164,6 @@ export default function ChatPage() {
     alert(`Ссылка для приглашения:\n${res.data.url}`)
   }
 
-  const uploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const form = new FormData()
-    form.append('avatar', file)
-    const res = await api.post('/upload/avatar', form, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
-    if (user) {
-      useAuthStore.setState({ user: { ...user, avatar_url: res.data.avatar_url } })
-    }
-  }
-
   useEffect(() => { loadServers() }, [])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   useEffect(() => {
@@ -190,10 +181,20 @@ export default function ChatPage() {
 
   return (
     <div style={s.wrap}>
+
       <div style={s.serverBar}>
+        <div
+          style={{ ...s.serverIcon, background: '#3b4cca', marginBottom: '4px' }}
+          onClick={() => navigate('/dm')}
+          title="Личные сообщения"
+        >
+          💬
+        </div>
+        <div style={s.divider} />
         {servers.map(srv => (
           <div
             key={srv.id}
+            className="server-icon"
             style={{ ...s.serverIcon, background: activeServer?.id === srv.id ? '#d94f2b' : '#2e2c2a' }}
             onClick={() => selectServer(srv)}
             title={srv.name}
@@ -201,7 +202,12 @@ export default function ChatPage() {
             {srv.name[0].toUpperCase()}
           </div>
         ))}
-        <div style={{ ...s.serverIcon, background: '#2e2c2a' }} onClick={() => setShowNewServer(true)} title="Создать сервер">
+        <div
+          className="server-icon"
+          style={{ ...s.serverIcon, background: '#2e2c2a' }}
+          onClick={() => setShowNewServer(true)}
+          title="Создать сервер"
+        >
           +
         </div>
       </div>
@@ -236,15 +242,16 @@ export default function ChatPage() {
           ))}
         </div>
         <div style={s.userBar}>
-          <label style={{ cursor: 'pointer' }} title="Сменить аватарку">
-            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={uploadAvatar} />
-            <div style={s.userAvatar}>
-              {user?.avatar_url
-                ? <img src={user.avatar_url} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
-                : user?.username?.[0]?.toUpperCase() ?? '?'
-              }
-            </div>
-          </label>
+          <div
+            style={s.userAvatar}
+            onClick={() => setShowProfile(true)}
+            title="Профиль"
+          >
+            {user?.avatar_url
+              ? <img src={user.avatar_url} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+              : user?.username?.[0]?.toUpperCase() ?? '?'
+            }
+          </div>
           <span style={{ fontSize: '14px', color: '#f5f2eb' }}>{user?.username}</span>
           {activeServer && (
             <button style={{ ...s.logoutBtn, marginLeft: 0 }} onClick={createInvite} title="Пригласить">👤+</button>
@@ -274,10 +281,10 @@ export default function ChatPage() {
                       <span style={s.msgTime}>{new Date(msg.created_at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
                     <div style={s.msgText}>
-                      {msg.content.includes('giphy.com') || msg.content.includes('media.giphy')
-                        ? <img src={msg.content} style={{ maxWidth: '240px', maxHeight: '180px', borderRadius: '8px', display: 'block' }} />
-                        : msg.content
-                      }
+                        {msg.content.includes('giphy.com')
+                          ? <img src={msg.content} style={{ maxWidth: '240px', maxHeight: '180px', borderRadius: '8px', display: 'block' }} />
+                          : msg.content
+                        }
                     </div>
                   </div>
                 </div>
@@ -336,6 +343,8 @@ export default function ChatPage() {
         )}
       </div>
 
+      {showProfile && <ProfileModal onClose={() => setShowProfile(false)} />}
+
       {showNewServer && (
         <div style={s.modal}>
           <div style={s.modalCard}>
@@ -351,39 +360,29 @@ export default function ChatPage() {
         </div>
       )}
 
-    {showNewChannel && (
-      <div style={s.modal}>
-        <div style={s.modalCard}>
-          <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый канал</h2>
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-            <button
-              style={{ ...s.modalBtn, background: newChannelType === 'text' ? '#d94f2b' : '#2e2c2a' }}
-              onClick={() => setNewChannelType('text')}
-            >
-              💬 Текст
-            </button>
-            <button
-              style={{ ...s.modalBtn, background: newChannelType === 'voice' ? '#d94f2b' : '#2e2c2a' }}
-              onClick={() => setNewChannelType('voice')}
-            >
-              🔊 Голос
-            </button>
-          </div>
-          <input
-            style={s.modalInput}
-            placeholder={newChannelType === 'voice' ? 'голосовой-канал' : 'название-канала'}
-            value={newChannelName}
-            onChange={e => setNewChannelName(e.target.value.toLowerCase().replace(/\s/g, '-'))}
-            onKeyDown={e => e.key === 'Enter' && createChannel()}
-            autoFocus
-          />
-          <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
-            <button style={s.modalBtn} onClick={createChannel}>Создать</button>
-            <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewChannel(false)}>Отмена</button>
+      {showNewChannel && (
+        <div style={s.modal}>
+          <div style={s.modalCard}>
+            <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый канал</h2>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <button style={{ ...s.modalBtn, background: newChannelType === 'text' ? '#d94f2b' : '#2e2c2a' }} onClick={() => setNewChannelType('text')}>💬 Текст</button>
+              <button style={{ ...s.modalBtn, background: newChannelType === 'voice' ? '#d94f2b' : '#2e2c2a' }} onClick={() => setNewChannelType('voice')}>🔊 Голос</button>
+            </div>
+            <input
+              style={s.modalInput}
+              placeholder={newChannelType === 'voice' ? 'голосовой-канал' : 'название-канала'}
+              value={newChannelName}
+              onChange={e => setNewChannelName(e.target.value.toLowerCase().replace(/\s/g, '-'))}
+              onKeyDown={e => e.key === 'Enter' && createChannel()}
+              autoFocus
+            />
+            <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+              <button style={s.modalBtn} onClick={createChannel}>Создать</button>
+              <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewChannel(false)}>Отмена</button>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      )}
     </div>
   )
 }
@@ -391,12 +390,13 @@ export default function ChatPage() {
 const s: Record<string, React.CSSProperties> = {
   wrap: { display: 'flex', height: '100vh', background: '#1a1917', color: '#f5f2eb', overflow: 'hidden' },
   serverBar: { width: '72px', background: '#111110', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 0', gap: '8px', overflowY: 'auto' },
-  serverIcon: { width: '48px', height: '48px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '18px', fontWeight: 700, transition: 'border-radius 0.2s', flexShrink: 0 },
+  serverIcon: { width: '48px', height: '48px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '18px', fontWeight: 700, transition: 'border-radius 0.2s, transform 0.15s', flexShrink: 0 },
+  divider: { width: '32px', height: '1px', background: '#2e2c2a' },
   sidebar: { width: '240px', background: '#1e1c1b', display: 'flex', flexDirection: 'column', borderRight: '1px solid #2e2c2a' },
   sidebarHeader: { padding: '16px 20px', fontWeight: 700, fontSize: '15px', borderBottom: '1px solid #2e2c2a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   channelList: { flex: 1, overflowY: 'auto', padding: '8px' },
   channelGroup: { padding: '8px 12px 4px', fontSize: '11px', fontWeight: 700, color: '#5a5855', letterSpacing: '0.5px' },
-  channelItem: { padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', color: '#a09c98', marginBottom: '2px' },
+  channelItem: { padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', color: '#a09c98', marginBottom: '2px', transition: 'background 0.15s' },
   userBar: { padding: '12px 16px', borderTop: '1px solid #2e2c2a', display: 'flex', alignItems: 'center', gap: '10px' },
   userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#d94f2b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700, flexShrink: 0, cursor: 'pointer', overflow: 'hidden' },
   addChannelBtn: { background: 'transparent', border: 'none', color: '#7a7570', cursor: 'pointer', fontSize: '20px', lineHeight: 1, padding: '0 4px' },
@@ -404,7 +404,7 @@ const s: Record<string, React.CSSProperties> = {
   chat: { flex: 1, display: 'flex', flexDirection: 'column', background: '#1a1917' },
   chatHeader: { padding: '16px 24px', borderBottom: '1px solid #2e2c2a', fontWeight: 600, fontSize: '15px' },
   messages: { flex: 1, overflowY: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: '16px' },
-  message: { display: 'flex', gap: '12px', alignItems: 'flex-start' },
+  message: { display: 'flex', gap: '12px', alignItems: 'flex-start', animation: 'slideIn 0.2s ease' },
   msgAvatar: { width: '38px', height: '38px', borderRadius: '50%', background: '#3b4cca', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, flexShrink: 0, overflow: 'hidden' },
   msgHeader: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' },
   msgName: { fontSize: '14px', fontWeight: 600 },
@@ -419,7 +419,7 @@ const s: Record<string, React.CSSProperties> = {
   gifItem: { width: '100%', marginBottom: '3px', borderRadius: '4px', cursor: 'pointer', display: 'block', breakInside: 'avoid' as const, animation: 'fadeIn 0.2s ease' },
   empty: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#5a5855', fontSize: '16px' },
   modal: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 },
-  modalCard: { background: '#242220', padding: '32px', borderRadius: '16px', width: '360px', border: '1px solid #2e2c2a' },
+  modalCard: { background: '#242220', padding: '32px', borderRadius: '16px', width: '360px', border: '1px solid #2e2c2a', animation: 'popIn 0.2s ease' },
   modalInput: { width: '100%', background: '#1a1917', border: '1px solid #2e2c2a', borderRadius: '8px', padding: '12px 16px', color: '#f5f2eb', fontSize: '15px', outline: 'none' },
   modalBtn: { flex: 1, background: '#d94f2b', border: 'none', borderRadius: '8px', padding: '12px', color: 'white', fontSize: '15px', fontWeight: 700, cursor: 'pointer' },
 }

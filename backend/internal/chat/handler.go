@@ -86,6 +86,9 @@ func readPump(client *Client, conn *websocket.Conn) {
 		if err := json.Unmarshal(msgBytes, &incoming); err != nil || incoming.Content == "" {
 			continue
 		}
+		if len(incoming.Content) > 2000 {
+			continue
+		}
 
 		now := time.Now()
 
@@ -122,6 +125,7 @@ func writePump(client *Client, conn *websocket.Conn) {
 			break
 		}
 	}
+
 }
 
 func GetMessages(c *gin.Context) {

@@ -6,6 +6,7 @@ import RegisterPage from './pages/RegisterPage'
 import ChatPage from './pages/ChatPage'
 import InvitePage from './pages/InvitePage'
 import api from './api/client'
+import DMPage from './pages/DMPage'
 
 function App() {
   const { token, setAuth, logout } = useAuthStore()
@@ -31,6 +32,7 @@ function App() {
         <Route path="/register" element={!token ? <RegisterPage /> : <Navigate to="/" />} />
         <Route path="/invite/:code" element={<InvitePage />} />
         <Route path="/" element={token ? <ChatPage /> : <Navigate to="/login" />} />
+        <Route path="/dm" element={token ? <DMPage /> : <Navigate to="/login" />} />
       </Routes>
     </BrowserRouter>
   )
