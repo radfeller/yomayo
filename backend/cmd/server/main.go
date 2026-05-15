@@ -18,6 +18,7 @@ import (
 	"yomayo/internal/storage"
 	"yomayo/internal/upload"
 	"yomayo/internal/user"
+	"yomayo/internal/voice"
 )
 
 func main() {
@@ -80,6 +81,7 @@ func main() {
 			protected.POST("/servers/:id/invite", server.CreateInvite)
 			protected.POST("/invite/:code/join", server.JoinByInvite)
 			protected.GET("/users/:id", user.GetUser)
+			protected.GET("/channels/:id/voice-token", voice.GetToken)
 		}
 	}
 

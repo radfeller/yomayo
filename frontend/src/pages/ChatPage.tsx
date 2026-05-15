@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useAuthStore } from '../store/auth'
 import api from '../api/client'
 import type { Server, Channel, Message } from '../types'
+import VoiceRoom from '../components/VoiceRoom'
 
 function useDebounce<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value)
@@ -28,11 +29,15 @@ export default function ChatPage() {
   const avatarsRef = useRef<Record<string, string>>({})
   const [showNewChannel, setShowNewChannel] = useState(false)
   const [newChannelName, setNewChannelName] = useState('')
+  const [newChannelType, setNewChannelType] = useState<'text' | 'voice'>('text')
   const [showGiphy, setShowGiphy] = useState(false)
   const [giphySearch, setGiphySearch] = useState('')
   const [gifs, setGifs] = useState<Array<{id: string, url: string, preview: string, gif: string}>>([])
   const [gifsLoading, setGifsLoading] = useState(false)
-    const debouncedSearch = useDebounce(giphySearch, 400)
+  const [inVoice, setInVoice] = useState(false)
+  const [voiceChannelId, setVoiceChannelId] = useState('')
+  const [voiceChannelName, setVoiceChannelName] = useState('')
+  const debouncedSearch = useDebounce(giphySearch, 400)
 
   const loadAvatar = async (userId: string) => {
     if (avatarsRef.current[userId] !== undefined) return
@@ -51,47 +56,49 @@ export default function ChatPage() {
     setServers(res.data || [])
   }
 
-    const searchGifs = async (query: string) => {
-        if (!query.trim()) { setGifs([]); return }
-        setGifsLoading(true)
-        const key = import.meta.env.VITE_GIPHY_KEY
-        const res = await fetch(`https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${query}&limit=24&rating=g`)
-        const data = await res.json()
-            setGifs(data.data.map((g: any) => ({
-            id: g.id,
-            url: g.images.original.url,
-            preview: g.images.fixed_height_downsampled.url,
-            gif: g.images.fixed_height.url,
-            })))
-        setGifsLoading(false)
-        }
+  const searchGifs = async (query: string) => {
+    if (!query.trim()) { setGifs([]); return }
+    setGifsLoading(true)
+    const key = (import.meta as any).env.VITE_GIPHY_KEY
+    const res = await fetch(`https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${query}&limit=24&rating=g`)
+    const data = await res.json()
+    setGifs(data.data.map((g: any) => ({
+      id: g.id,
+      url: g.images.original.url,
+      preview: g.images.fixed_height_downsampled.url,
+      gif: g.images.fixed_height.url,
+    })))
+    setGifsLoading(false)
+  }
 
   const loadTrending = async () => {
     setGifsLoading(true)
-    const key = import.meta.env.VITE_GIPHY_KEY
+    const key = (import.meta as any).env.VITE_GIPHY_KEY
     const res = await fetch(`https://api.giphy.com/v1/gifs/trending?api_key=${key}&limit=24&rating=g`)
     const data = await res.json()
     setGifs(data.data.map((g: any) => ({
-        id: g.id,
-        url: g.images.original.url,
-        preview: g.images.fixed_height_downsampled.url,
+      id: g.id,
+      url: g.images.original.url,
+      preview: g.images.fixed_height_downsampled.url,
+      gif: g.images.fixed_height.url,
     })))
     setGifsLoading(false)
-    }
+  }
 
   const loadChannels = async (serverId: string) => {
     const res = await api.get(`/servers/${serverId}/channels`)
     setChannels(res.data || [])
-    if (res.data?.length > 0) setActiveChannel(res.data[0])
+    const textChannels = (res.data || []).filter((c: Channel) => c.type === 'text')
+    if (textChannels.length > 0) setActiveChannel(textChannels[0])
   }
 
-    const sendGif = (gif: string) => {
+  const sendGif = (gif: string) => {
     if (!wsRef.current) return
     wsRef.current.send(JSON.stringify({ content: gif }))
     setShowGiphy(false)
     setGifs([])
     setGiphySearch('')
-    }
+  }
 
   const loadMessages = async (channelId: string) => {
     const res = await api.get(`/channels/${channelId}/messages`)
@@ -121,8 +128,12 @@ export default function ChatPage() {
 
   const createChannel = async () => {
     if (!newChannelName.trim() || !activeServer) return
-    await api.post(`/servers/${activeServer.id}/channels`, { name: newChannelName })
+    await api.post(`/servers/${activeServer.id}/channels`, { 
+      name: newChannelName,
+      type: newChannelType,
+    })
     setNewChannelName('')
+    setNewChannelType('text')
     setShowNewChannel(false)
     loadChannels(activeServer.id)
   }
@@ -139,6 +150,7 @@ export default function ChatPage() {
     setActiveServer(server)
     setActiveChannel(null)
     setMessages([])
+    setInVoice(false)
     loadChannels(server.id)
   }
 
@@ -169,12 +181,13 @@ export default function ChatPage() {
     connectWS(activeChannel.id)
     return () => wsRef.current?.close()
   }, [activeChannel])
-
   useEffect(() => {
-  if (debouncedSearch.trim()) {
-    searchGifs(debouncedSearch)
-  }
-}, [debouncedSearch])
+    if (debouncedSearch.trim()) searchGifs(debouncedSearch)
+  }, [debouncedSearch])
+
+  const textChannels = channels.filter(ch => ch.type === 'text')
+  const voiceChannels = channels.filter(ch => ch.type === 'voice')
+
   return (
     <div style={s.wrap}>
       <div style={s.serverBar}>
@@ -201,13 +214,24 @@ export default function ChatPage() {
           )}
         </div>
         <div style={s.channelList}>
-          {channels.map(ch => (
+          {textChannels.length > 0 && <div style={s.channelGroup}>ТЕКСТ</div>}
+          {textChannels.map(ch => (
             <div
               key={ch.id}
-              style={{ ...s.channelItem, background: activeChannel?.id === ch.id ? '#3a3835' : 'transparent' }}
-              onClick={() => setActiveChannel(ch)}
+              style={{ ...s.channelItem, background: activeChannel?.id === ch.id && !inVoice ? '#3a3835' : 'transparent' }}
+              onClick={() => { setActiveChannel(ch); setInVoice(false) }}
             >
               # {ch.name}
+            </div>
+          ))}
+          {voiceChannels.length > 0 && <div style={s.channelGroup}>ГОЛОС</div>}
+          {voiceChannels.map(ch => (
+            <div
+              key={ch.id}
+              style={{ ...s.channelItem, background: voiceChannelId === ch.id && inVoice ? '#3a3835' : 'transparent' }}
+              onClick={() => { setVoiceChannelId(ch.id); setVoiceChannelName(ch.name); setInVoice(true) }}
+            >
+              🔊 {ch.name}
             </div>
           ))}
         </div>
@@ -230,7 +254,9 @@ export default function ChatPage() {
       </div>
 
       <div style={{ ...s.chat, position: 'relative' }}>
-        {activeChannel ? (
+        {inVoice ? (
+          <VoiceRoom channelId={voiceChannelId} channelName={voiceChannelName} onLeave={() => setInVoice(false)} />
+        ) : activeChannel ? (
           <>
             <div style={s.chatHeader}># {activeChannel.name}</div>
             <div style={s.messages}>
@@ -262,44 +288,32 @@ export default function ChatPage() {
             {showGiphy && (
               <div style={s.giphyPanel}>
                 <div style={{ padding: '8px', borderBottom: '1px solid #2e2c2a' }}>
-                    <input
+                  <input
                     style={{ ...s.input, width: '100%' }}
                     placeholder="🔍 Поиск гифок..."
                     value={giphySearch}
                     onChange={e => setGiphySearch(e.target.value)}
                     autoFocus
-                    />
+                  />
                 </div>
-                    <div style={s.gifGrid}>
-                    {gifsLoading
-                        ? Array.from({ length: 12 }).map((_, i) => (
-                            <div
-                            key={i}
-                            style={{
-                                width: '100%',
-                                height: i % 3 === 0 ? '90px' : i % 3 === 1 ? '70px' : '80px',
-                                marginBottom: '3px',
-                                borderRadius: '4px',
-                                background: '#2e2c2a',
-                                animation: 'pulse 1.2s ease infinite',
-                                animationDelay: `${i * 0.05}s`,
-                                breakInside: 'avoid' as const,
-                                display: 'block',
-                            }}
-                            />
-                        ))
-                        : gifs.map(gif => (
-                            <img
-                            key={gif.id}
-                            src={gif.preview}
-                            className="gif-item"
-                            style={s.gifItem}
-                            onClick={() => sendGif(gif.gif)}
-                            loading="lazy"
-                            />
-                        ))
-                    }
-                    </div>
+                <div style={s.gifGrid}>
+                  {gifsLoading
+                    ? Array.from({ length: 12 }).map((_, i) => (
+                        <div key={i} style={{
+                          width: '100%',
+                          height: i % 3 === 0 ? '90px' : i % 3 === 1 ? '70px' : '80px',
+                          marginBottom: '3px', borderRadius: '4px', background: '#2e2c2a',
+                          animation: 'pulse 1.2s ease infinite',
+                          animationDelay: `${i * 0.05}s`,
+                          breakInside: 'avoid' as const, display: 'block',
+                        }} />
+                      ))
+                    : gifs.map(gif => (
+                        <img key={gif.id} src={gif.preview} className="gif-item"
+                          style={s.gifItem} onClick={() => sendGif(gif.gif)} loading="lazy" />
+                      ))
+                  }
+                </div>
               </div>
             )}
 
@@ -326,14 +340,9 @@ export default function ChatPage() {
         <div style={s.modal}>
           <div style={s.modalCard}>
             <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый сервер</h2>
-            <input
-              style={s.modalInput}
-              placeholder="Название сервера"
-              value={newServerName}
+            <input style={s.modalInput} placeholder="Название сервера" value={newServerName}
               onChange={e => setNewServerName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && createServer()}
-              autoFocus
-            />
+              onKeyDown={e => e.key === 'Enter' && createServer()} autoFocus />
             <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
               <button style={s.modalBtn} onClick={createServer}>Создать</button>
               <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewServer(false)}>Отмена</button>
@@ -342,30 +351,42 @@ export default function ChatPage() {
         </div>
       )}
 
-      {showNewChannel && (
-        <div style={s.modal}>
-          <div style={s.modalCard}>
-            <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый канал</h2>
-            <input
-              style={s.modalInput}
-              placeholder="название-канала"
-              value={newChannelName}
-              onChange={e => setNewChannelName(e.target.value.toLowerCase().replace(/\s/g, '-'))}
-              onKeyDown={e => e.key === 'Enter' && createChannel()}
-              autoFocus
-            />
-            <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
-              <button style={s.modalBtn} onClick={createChannel}>Создать</button>
-              <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewChannel(false)}>Отмена</button>
-            </div>
+    {showNewChannel && (
+      <div style={s.modal}>
+        <div style={s.modalCard}>
+          <h2 style={{ marginBottom: '16px', fontSize: '20px' }}>Новый канал</h2>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+            <button
+              style={{ ...s.modalBtn, background: newChannelType === 'text' ? '#d94f2b' : '#2e2c2a' }}
+              onClick={() => setNewChannelType('text')}
+            >
+              💬 Текст
+            </button>
+            <button
+              style={{ ...s.modalBtn, background: newChannelType === 'voice' ? '#d94f2b' : '#2e2c2a' }}
+              onClick={() => setNewChannelType('voice')}
+            >
+              🔊 Голос
+            </button>
+          </div>
+          <input
+            style={s.modalInput}
+            placeholder={newChannelType === 'voice' ? 'голосовой-канал' : 'название-канала'}
+            value={newChannelName}
+            onChange={e => setNewChannelName(e.target.value.toLowerCase().replace(/\s/g, '-'))}
+            onKeyDown={e => e.key === 'Enter' && createChannel()}
+            autoFocus
+          />
+          <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+            <button style={s.modalBtn} onClick={createChannel}>Создать</button>
+            <button style={{ ...s.modalBtn, background: '#2e2c2a' }} onClick={() => setShowNewChannel(false)}>Отмена</button>
           </div>
         </div>
-      )}
+      </div>
+    )}
     </div>
   )
 }
-
-
 
 const s: Record<string, React.CSSProperties> = {
   wrap: { display: 'flex', height: '100vh', background: '#1a1917', color: '#f5f2eb', overflow: 'hidden' },
@@ -374,6 +395,7 @@ const s: Record<string, React.CSSProperties> = {
   sidebar: { width: '240px', background: '#1e1c1b', display: 'flex', flexDirection: 'column', borderRight: '1px solid #2e2c2a' },
   sidebarHeader: { padding: '16px 20px', fontWeight: 700, fontSize: '15px', borderBottom: '1px solid #2e2c2a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   channelList: { flex: 1, overflowY: 'auto', padding: '8px' },
+  channelGroup: { padding: '8px 12px 4px', fontSize: '11px', fontWeight: 700, color: '#5a5855', letterSpacing: '0.5px' },
   channelItem: { padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', color: '#a09c98', marginBottom: '2px' },
   userBar: { padding: '12px 16px', borderTop: '1px solid #2e2c2a', display: 'flex', alignItems: 'center', gap: '10px' },
   userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#d94f2b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700, flexShrink: 0, cursor: 'pointer', overflow: 'hidden' },
@@ -395,6 +417,7 @@ const s: Record<string, React.CSSProperties> = {
   giphyPanel: { position: 'absolute', bottom: '70px', left: '0', right: '0', background: '#141312', border: '1px solid #2e2c2a', borderRadius: '12px', height: '360px', display: 'flex', flexDirection: 'column', zIndex: 50, margin: '0 16px', overflow: 'hidden' },
   gifGrid: { columnCount: 4, columnGap: '3px', padding: '6px', overflowY: 'auto', flex: 1 },
   gifItem: { width: '100%', marginBottom: '3px', borderRadius: '4px', cursor: 'pointer', display: 'block', breakInside: 'avoid' as const, animation: 'fadeIn 0.2s ease' },
+  empty: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#5a5855', fontSize: '16px' },
   modal: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 },
   modalCard: { background: '#242220', padding: '32px', borderRadius: '16px', width: '360px', border: '1px solid #2e2c2a' },
   modalInput: { width: '100%', background: '#1a1917', border: '1px solid #2e2c2a', borderRadius: '8px', padding: '12px 16px', color: '#f5f2eb', fontSize: '15px', outline: 'none' },

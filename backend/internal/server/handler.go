@@ -127,14 +127,15 @@ func CreateChannel(c *gin.Context) {
 		return
 	}
 
-	if input.Type == "" {
-		input.Type = "text"
+	channelType := "text"
+	if input.Type == "voice" {
+		channelType = "voice"
 	}
 
 	var channelID string
 	err := db.Pool.QueryRow(context.Background(),
 		`INSERT INTO channels (server_id, name, type) VALUES ($1, $2, $3) RETURNING id`,
-		serverID, input.Name, input.Type,
+		serverID, input.Name, channelType,
 	).Scan(&channelID)
 
 	if err != nil {
@@ -146,6 +147,6 @@ func CreateChannel(c *gin.Context) {
 		"id":        channelID,
 		"server_id": serverID,
 		"name":      input.Name,
-		"type":      input.Type,
+		"type":      channelType,
 	})
 }
